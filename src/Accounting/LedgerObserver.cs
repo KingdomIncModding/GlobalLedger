@@ -32,8 +32,9 @@ namespace KingdomGlobalLedger
         internal static long ObservedScopes, SkippedScopes, RecordedBatches;
         internal static LedgerFrame Begin(WorkspaceObject element)
         {
-            GlobalLedgerPlugin.Instance?.EnsurePlayer();
-            if (element == null || FoundationApi.Kingdom == null || current?.Element == element)
+            var kingdom = FoundationApi.Kingdom;
+            GlobalLedgerPlugin.Instance?.EnsurePlayer(kingdom);
+            if (element == null || kingdom == null || current?.Element == element)
                 return null;
             var plan = LedgerObservationPlan.For(element);
             if (plan.Passive || (element.Production.IsRecipe && !element.Production.HasRecipe))
@@ -48,11 +49,9 @@ namespace KingdomGlobalLedger
             frame.CaptureOutputs = plan.CaptureOutputs(element);
             frame.CustomNode = element.Behaviour != null;
             frame.Parent = current;
-            frame.Player = FoundationApi.Kingdom;
-            Array.Clear(frame.Income, 0, 9);
-            Array.Clear(frame.Spending, 0, 9);
-            Array.Clear(frame.Tray, 0, 9);
-            frame.OutputsBefore.Clear();
+            frame.Player = kingdom;
+            frame.ResetCurrency();
+            frame.OutputsBefore = null;
             frame.VisitorsBefore.Clear();
             frame.ConsumedCandidates.Clear();
             frame.Produced.Clear();
@@ -83,10 +82,10 @@ namespace KingdomGlobalLedger
                     return;
                 if (frame.Plan.Till)
                 {
-                    frame.Income[0] = LedgerMath.AddSaturated(frame.Income[0], frame.Element.Production.CollectedCurrency(GameCurrency.Gold) - frame.Tray[0]);
-                    frame.Income[1] = LedgerMath.AddSaturated(frame.Income[1], frame.Element.Production.CollectedCurrency(GameCurrency.Requisition) - frame.Tray[1]);
-                    frame.Income[4] = LedgerMath.AddSaturated(frame.Income[4], frame.Element.Production.CollectedCurrency(GameCurrency.Mana) - frame.Tray[4]);
-                    frame.Income[5] = LedgerMath.AddSaturated(frame.Income[5], frame.Element.Production.CollectedCurrency(GameCurrency.Crown) - frame.Tray[5]);
+                    frame.AddIncome(0, frame.Element.Production.CollectedCurrency(GameCurrency.Gold) - frame.Tray[0]);
+                    frame.AddIncome(1, frame.Element.Production.CollectedCurrency(GameCurrency.Requisition) - frame.Tray[1]);
+                    frame.AddIncome(4, frame.Element.Production.CollectedCurrency(GameCurrency.Mana) - frame.Tray[4]);
+                    frame.AddIncome(5, frame.Element.Production.CollectedCurrency(GameCurrency.Crown) - frame.Tray[5]);
                 }
                 SnapshotItemsAfter(frame.Element, frame);
                 if (GlobalLedgerPlugin.Instance.Book.RecordBatch(frame))
@@ -99,7 +98,7 @@ namespace KingdomGlobalLedger
                 frame.Player = null;
                 frame.Plan = null;
                 frame.CustomNode = false;
-                frame.OutputsBefore.Clear();
+                frame.OutputsBefore = null;
                 frame.VisitorsBefore.Clear();
                 frame.ConsumedCandidates.Clear();
                 frame.RemainingVisitors.Clear();
@@ -110,12 +109,27 @@ namespace KingdomGlobalLedger
         }
 
         static void Enter(WorkspaceObject __instance, out LedgerFrame __state) => __state = Begin(__instance);
+        static bool IsObservedActivity(GameActivityCall call)
+        {
+            if (call.Subject is WorkspaceObject element && !LedgerObservationPlan.IsPassiveType(element.TypeId))
+            {
+                // Native armory-family stores spend currency only while accepting buffered input.
+                // Their output withdrawals are transfers, already excluded from item production.
+                var production = element.Production;
+                if (call.Operation != "Update" || !production.IsArmory
+                    || production.InputCount > 0 && production.BufferedInputCount(0) > 0) return true;
+            }
+            SkippedScopes++;
+            return false;
+        }
         internal static void Install(List<IDisposable> hooks)
         {
-            hooks.Add(FoundationApi.ExecutionHooks.Subscribe(GlobalLedgerPlugin.Id, GameExecutionPoints.BuildingActivity, call => Begin((WorkspaceObject)call.Subject), (call, state) => Leave(state as LedgerFrame, call.Exception)));
+            hooks.Add(FoundationApi.ExecutionHooks.SubscribeActivity(GlobalLedgerPlugin.Id,
+                IsObservedActivity,
+                call => Begin((WorkspaceObject)call.Subject), (call, state) => Leave(state as LedgerFrame, call.Exception)));
             hooks.Add(FoundationApi.GameHooks.Subscribe(GlobalLedgerPlugin.Id, GameHookPoints.CurrencyAdded, after: call => LedgerIncomePatch.Postfix((GameKingdom)call.Subject, call.Argument<GameCurrency>(0), call.Argument<long>(1), call.Argument<bool>(2))));
-            hooks.Add(FoundationApi.GameHooks.Subscribe(GlobalLedgerPlugin.Id, GameHookPoints.CurrencySpent, after: call => LedgerSpendingPatch.Postfix((GameKingdom)call.Subject, call.Argument<GameCurrency>(0), call.Argument<long>(1), call.Result<bool>())));
-            hooks.Add(FoundationApi.GameHooks.Subscribe(GlobalLedgerPlugin.Id, GameHookPoints.PortConsumed, after: call => LedgerConsumedPatch.Postfix((WorkspacePort)call.Subject, call.Result<GameInventoryItem>())));
+            hooks.Add(FoundationApi.GameHooks.SubscribeWhen(GlobalLedgerPlugin.Id, GameHookPoints.CurrencySpent, () => current != null, after: call => LedgerSpendingPatch.Postfix((GameKingdom)call.Subject, call.Argument<GameCurrency>(0), call.Argument<long>(1), call.Result<bool>())));
+            hooks.Add(FoundationApi.GameHooks.SubscribeWhen(GlobalLedgerPlugin.Id, GameHookPoints.PortConsumed, () => current != null, after: call => LedgerConsumedPatch.Postfix((WorkspacePort)call.Subject, call.Result<GameInventoryItem>())));
             hooks.Add(FoundationApi.ExecutionHooks.Subscribe(GlobalLedgerPlugin.Id, GameExecutionPoints.WarUpdate, call =>
             {
                 LedgerWarProgressPatch.Prefix((GameWarProgress)call.Subject);
@@ -177,8 +191,10 @@ namespace KingdomGlobalLedger
 
         static void ReadTray(WorkspaceObject element, decimal[] tray)
         {
-            for (int c = 0; c < tray.Length; c++)
-                tray[c] = element.Production.CollectedCurrency((GameCurrency)c);
+            tray[0] = element.Production.CollectedCurrency(GameCurrency.Gold);
+            tray[1] = element.Production.CollectedCurrency(GameCurrency.Requisition);
+            tray[4] = element.Production.CollectedCurrency(GameCurrency.Mana);
+            tray[5] = element.Production.CollectedCurrency(GameCurrency.Crown);
         }
 
         static void RecordNewOutputs(WorkspaceObject element, LedgerFrame frame, int startOutput, HashSet<GameInventoryItem> passthrough)
@@ -272,17 +288,14 @@ namespace KingdomGlobalLedger
                 }
             }
 
-            if (frame.CaptureOutputs)
+            if (frame.CaptureOutputs && frame.Plan.OutputCache.Changed(element))
                 RecordNewOutputs(element, frame, element.TypeId == "QuestBoard" ? 1 : 0, passthrough);
         }
 
         static void SnapshotItemsBefore(WorkspaceObject element, LedgerFrame frame)
         {
             if (frame.CaptureOutputs || frame.Plan.Visitors)
-                foreach (var output in element.Outputs)
-                    foreach (var item in output.BufferedItems)
-                        if (item != null)
-                            frame.OutputsBefore.Add(item);
+                frame.OutputsBefore = frame.Plan.OutputCache.Read(element);
             if (frame.Plan.Visitors)
                 foreach (var item in element.Production.Visitors)
                     if (element.TypeId != "Arena" || item.Type?.IsHuman == true)

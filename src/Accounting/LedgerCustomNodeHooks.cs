@@ -128,7 +128,7 @@ namespace KingdomGlobalLedger
                 subscribed[nodeType] = null;
                 return false;
             }
-            var hook = FoundationApi.ExecutionHooks.SubscribeExternal(
+            var hook = FoundationApi.ExecutionHooks.SubscribeActivityExternal(
                 GlobalLedgerPlugin.Id,
                 update,
                 call => LedgerObserver.Begin((call.Subject as FrameworkWorkspaceNode)?.Model),

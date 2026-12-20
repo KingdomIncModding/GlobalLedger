@@ -8,7 +8,8 @@ using UnityEngine;
 namespace KingdomGlobalLedger
 {
     [BepInPlugin(Id, "Global Ledger", Version)]
-    [BepInDependency("urakka.kingdominc.foundation", "0.14.4")]
+    [BepInDependency("urakka.kingdominc.foundation", "0.14.11")]
+    [BepInDependency("urakka.kingdominc.ledgermod", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class GlobalLedgerPlugin : BaseUnityPlugin
     {
         void Awake()
@@ -20,6 +21,7 @@ namespace KingdomGlobalLedger
                 EnableRollingAverage = Config.Bind("Averages", "EnableRollingAverage", false, "Smooth displayed rates over recent refresh samples. The selected observation window is independent.");
                 RollingAverageEntries = Config.Bind("Averages", "RollingAverageEntries", 3, "Number of display refresh samples to average (2 to 30).");
                 RegisterModConfig();
+                RegisterResearch();
                 LedgerObserver.Install(hooks);
                 Locations.Install(hooks);
                 hooks.Add(FoundationApi.GameHooks.Subscribe(Id, GameHookPoints.Cancel, before: LedgerCancelDismissPatch.Before, priority: 100));
@@ -29,8 +31,14 @@ namespace KingdomGlobalLedger
                     if (!LedgerEscapeDismissPatch.Prefix(call.View))
                         call.Cancel();
                 }));
+                hooks.Add(FoundationApi.GameHooks.SubscribeFiltered(Id, GameHookPoints.ResearchCost, new GameHookFilter(subjectId: TechId), before: call =>
+                {
+                    call.SetResult(ResearchPrice());
+                    call.Cancel();
+                }));
                 Navigation = gameObject.AddComponent<LedgerNavigation>();
-                Context.Register(new LedgerBarElement(this));
+                barElement = new LedgerBarElement(this) { IsVisible = Unlocked };
+                barRegistration = Context.Register(barElement);
             }
             catch
             {
@@ -41,13 +49,20 @@ namespace KingdomGlobalLedger
             }
         }
 
-        public const string Id = "urakka.kingdominc.globalledger", Version = "0.1.17";
+        public const string Id = "urakka.kingdominc.globalledger", Version = "0.1.19";
+        public const string TechId = "global_ledger", PrerequisiteTechId = "ledger_mod";
+        internal static bool Unlocked => FoundationApi.World.IsInKingdom && FoundationApi.Progression.HasTech(TechId);
         internal static GlobalLedgerPlugin Instance;
         internal readonly LedgerBook Book = new LedgerBook(() => Time.realtimeSinceStartupAsDouble);
         internal readonly LedgerLocations Locations = new LedgerLocations();
         internal LedgerPanel Panel;
         internal LedgerNavigation Navigation;
         internal FoundationModContext Context;
+        ITechNode research;
+        LedgerBarElement barElement;
+        IModBarRegistration barRegistration;
+        bool lastUnlocked;
+        int lastUnlockFrame = -1;
         static BepInEx.Logging.ManualLogSource fallbackLogger;
         internal static void LogWarningMessage(string message)
         {
@@ -71,11 +86,16 @@ namespace KingdomGlobalLedger
             hooks.Clear();
         }
 
-        internal void EnsurePlayer()
+        internal void EnsurePlayer() => EnsurePlayer(FoundationApi.Kingdom);
+
+        internal void EnsurePlayer(GameKingdom currentPlayer)
         {
-            if (ReferenceEquals(player, FoundationApi.Kingdom))
+            if (ReferenceEquals(player, currentPlayer))
+            {
+                if (lastUnlockFrame != Time.frameCount) SyncUnlockedState();
                 return;
-            player = FoundationApi.Kingdom;
+            }
+            player = currentPlayer;
             Book.Reset();
             Locations.Reset();
             LedgerObserver.Reset();
@@ -87,6 +107,59 @@ namespace KingdomGlobalLedger
                 if (Panel.gameObject.activeSelf)
                     Panel.ClosePopup();
             }
+            SyncUnlockedState(true);
+        }
+
+        void SyncUnlockedState(bool force = false)
+        {
+            lastUnlockFrame = Time.frameCount;
+            bool unlocked = Unlocked;
+            if (!force && unlocked == lastUnlocked && barElement != null && barElement.IsVisible == unlocked)
+                return;
+            lastUnlocked = unlocked;
+            if (barElement != null)
+            {
+                barElement.IsVisible = unlocked;
+                barRegistration?.Refresh();
+            }
+            if (!unlocked && Panel && Panel.gameObject.activeSelf)
+                Panel.ClosePopup(false);
+        }
+
+        void RegisterResearch()
+        {
+            var accountant = FoundationApi.ResearchAccess.Find("accountant") ?? throw new InvalidOperationException("Global Ledger requires native Accountant research.");
+            var prerequisite = FoundationApi.ResearchAccess.Find(PrerequisiteTechId) ?? accountant;
+            research = Context.Register(new TechNodeDefinition(
+                TechId,
+                "Global Ledger",
+                Id,
+                "Global Ledger",
+                new Vector2(0, 180),
+                "Kingdom-wide overview and source breakdown of currency earnings, operating expenses, and item production.",
+                research: TechNodeOptions.Create(
+                    nodeKind: "Utility",
+                    costTier: accountant.CostTier,
+                    costMultiplier: 0.5,
+                    requirements: new[] { prerequisite.Identifier },
+                    iconName: "Icons_149")));
+            var native = FoundationApi.ResearchAccess.Find(research.Id);
+            if (native != null)
+            {
+                native.SetCostCurrencies(accountant.CostCurrencies);
+                native.ResetCost();
+            }
+            research.Clicked += _ => SyncUnlockedState(true);
+        }
+
+        internal static GameMoney ResearchPrice()
+        {
+            var price = new GameMoney();
+            var accountant = FoundationApi.ResearchAccess.Find("accountant");
+            if (accountant != null)
+                foreach (var entry in accountant.GetCost().Entries)
+                    price.Add(entry.CurrencyId, (long)Math.Ceiling(entry.Amount * 0.5));
+            return price;
         }
 
         void OnDestroy()

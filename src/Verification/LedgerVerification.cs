@@ -68,6 +68,13 @@ namespace KingdomGlobalLedger.Verification
             {
                 Check(original == null, "No user kingdom loaded");
                 Check(Chainloader.PluginInfos[GlobalLedgerPlugin.Id].Metadata.Version.ToString() == GlobalLedgerPlugin.Version, "Global Ledger V1 " + GlobalLedgerPlugin.Version + " loaded");
+                LedgerPerformanceVerification.Run(Plugin, result, Check);
+#if !FPS_BASELINE_TESTS
+                LedgerPerformanceRegressionVerification.Run(Plugin, Check);
+                ContainerPerformanceRegressionVerification.Run(Plugin, Check);
+                FrameworkHotPathVerification.Run(Plugin, Check);
+                LedgerPortVerification.Run(Plugin, Check);
+#endif
                 VerifyAccounting();
                 VerifyNativeCallbacks();
                 VerifyLocations();

@@ -106,8 +106,9 @@ namespace KingdomGlobalLedger
         internal bool RecordBatch(LedgerFrame frame)
         {
             bool active = frame.Produced.Count != 0 || frame.Consumed.Count != 0;
-            for (int c = 0; c < CurrencyCount; c++)
-                active |= frame.Income[c] > 0m || frame.Spending[c] > 0m;
+            if (frame.CurrencyMask != 0)
+                for (int c = 0; c < CurrencyCount; c++)
+                    if ((frame.CurrencyMask & (1 << c)) != 0) active |= frame.Income[c] > 0m || frame.Spending[c] > 0m;
             if (!active)
                 return false;
             var source = LedgerObserver.Describe(frame.Element);
@@ -117,6 +118,7 @@ namespace KingdomGlobalLedger
             var totals = EntryFor(second, second, source);
             for (int c = 0; c < CurrencyCount; c++)
             {
+                if ((frame.CurrencyMask & (1 << c)) == 0) continue;
                 decimal earned = Math.Max(0m, frame.Income[c]);
                 decimal spent = Math.Max(0m, frame.Spending[c]);
                 if (earned == 0m && spent == 0m)

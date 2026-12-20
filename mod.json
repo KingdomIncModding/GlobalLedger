@@ -1,9 +1,9 @@
 {
   "id": "GlobalLedger",
   "name": "Global Ledger",
-  "version": "0.1.17",
+  "version": "0.1.19",
   "author": "Urakka",
-  "description": "For Kingdom Inc game version 1.0.14. Kingdom-wide currency net earnings and item production breakdown from a top Mod Bar dropdown in Kingdom Inc.",
+  "description": "For Kingdom Inc game version 1.0.15. Kingdom-wide currency net earnings and item production breakdown from a top Mod Bar dropdown in Kingdom Inc.",
   "repository": {
     "platform": "GitHub",
     "owner": "KingdomIncModding",
@@ -33,7 +33,7 @@
         {
           "name": "Foundation",
           "url": "https://www.nexusmods.com/kingdominc/mods/18",
-          "minimumVersion": "0.14.4",
+          "minimumVersion": "0.14.11",
           "type": "nexus",
           "fileId": 8358756
         },
@@ -54,7 +54,7 @@
       ],
       "tagsVerified": true,
       "requirementsVerified": true,
-      "runtimeVersionId": "46785078755478"
+      "runtimeVersionId": "46785078755531"
     }
   },
   "development": {
@@ -63,7 +63,7 @@
     "target": "netstandard2.1",
     "dependencies": [
       "BepInEx 5",
-      "Foundation 0.14.4"
+      "Foundation 0.14.11"
     ],
     "gameIntegration": "Foundation"
   },

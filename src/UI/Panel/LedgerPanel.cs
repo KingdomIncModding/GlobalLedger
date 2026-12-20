@@ -335,6 +335,8 @@ namespace KingdomGlobalLedger
 
         public enum ViewMode { Basic, Adv }
         public enum TimeUnit { Sec, Min, Hour }
+        public const string AdvancedRequiredTechId = GlobalLedgerPlugin.TechId;
+        internal static bool AdvancedUnlocked => GlobalLedgerPlugin.Unlocked;
         public Action OnPopupClosed;
         internal const float Width = 900, Height = 760, RowHeight = 36;
         internal const float IncomeX = 300, OutflowX = 460, NetX = 620, CellWidth = 144, ViewX = 768;
@@ -565,6 +567,13 @@ namespace KingdomGlobalLedger
 
         internal void RefreshNow()
         {
+            if (viewMode == ViewMode.Adv && !AdvancedUnlocked)
+            {
+                viewMode = ViewMode.Basic;
+                advStability.ResetOrder();
+                if (sortField != 4) { sortField = 0; descending = false; }
+                FitLayout(true);
+            }
             string locale = LedgerLocations.CurrentLocale;
             bool localeChanged = lastLocale != locale;
             if (localeChanged)
@@ -635,7 +644,7 @@ namespace KingdomGlobalLedger
         void UpdateControls()
         {
             Select(basicButton, viewMode == ViewMode.Basic);
-            Select(advButton, viewMode == ViewMode.Adv);
+            advButton.GetComponentInChildren<TMP_Text>().color = viewMode == ViewMode.Adv ? LedgerUi.Gold : AdvancedUnlocked ? LedgerUi.Paper : LedgerUi.Muted;
             Select(secButton, timeUnit == TimeUnit.Sec);
             Select(minButton, timeUnit == TimeUnit.Min);
             Select(hourButton, timeUnit == TimeUnit.Hour);
@@ -688,6 +697,15 @@ namespace KingdomGlobalLedger
         internal void SetTimeUnit(TimeUnit unit) { if (timeUnit == unit) return; timeUnit = unit; InvalidateWindow(); }
         internal void SetViewMode(ViewMode mode)
         {
+            if (mode == ViewMode.Adv && !AdvancedUnlocked)
+            {
+                if (FoundationApi.UiAccess.Root)
+                {
+                    FoundationApi.UiAccess.PlaySound(GameUiSound.CraftStep);
+                    FoundationApi.UiAccess.ShowPointerWarning("Research Accountant to unlock Advanced reports.");
+                }
+                return;
+            }
             if (viewMode == mode) return;
             viewMode = mode;
             advStability.ResetOrder();

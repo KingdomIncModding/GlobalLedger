@@ -40,7 +40,7 @@ namespace KingdomGlobalLedger
 
         internal static void Postfix(WorkspacePort __instance, GameInventoryItem __result)
         {
-            if (LedgerObserver.current == null || __result?.Type == null || !__instance.IsInput || __instance.Parent != LedgerObserver.current.Element)
+            if (LedgerObserver.current == null || __result?.Type == null || !__instance.IsInput || !__instance.BelongsTo(LedgerObserver.current.Element))
                 return;
             var element = LedgerObserver.current.Element;
             int index = __instance.ParentIndex;

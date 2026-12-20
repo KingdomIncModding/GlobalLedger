@@ -7,6 +7,8 @@ if (Test-Path -LiteralPath $runtime) { throw "Verification runtime already exist
 $sources = @(
     (Join-Path $gameRoot '_Mods\Foundation\Release\Foundation.dll'),
     (Join-Path $modRoot 'Release\GlobalLedger.dll'),
+    (Join-Path $gameRoot '_Mods\BalancedContainers\Release\BalancedContainers.dll'),
+    (Join-Path $gameRoot '_Mods\LedgerMod\Release\LedgerMod.dll'),
     (Join-Path $gameRoot '_Mods\RightClickFix\Release\RightClickFix.dll'),
     (Join-Path $modRoot '_AI\Scratch\Verification\bin\netstandard2.1\GlobalLedger.Verification.dll')
 )

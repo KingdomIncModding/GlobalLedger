@@ -11,19 +11,14 @@ namespace KingdomGlobalLedger
         internal readonly bool Outputs;
         internal readonly bool Visitors;
         internal readonly bool Till;
+        internal readonly LedgerOutputCache OutputCache = new LedgerOutputCache();
 
         LedgerObservationPlan(WorkspaceObject element)
         {
             string type = element.TypeId;
             // Only source-confirmed native transport/storage types are excluded. Unknown types
             // retain the general observation scope so mod-owned currency activity is attributed.
-            switch (type)
-            {
-                case "Collector": case "Distributor": case "Manifold": case "Stockpile":
-                case "Filter": case "TrackSwitch": case "Timer": case "SingleButton":
-                    Passive = true;
-                    break;
-            }
+            Passive = IsPassiveType(type);
             var production = element.Production;
             bool custom = element.Behaviour != null;
             Outputs = custom || production.IsResource || (production.IsRecipe && !production.HasEnhancementResult)
@@ -33,6 +28,17 @@ namespace KingdomGlobalLedger
             // uncollected currency can safely skip these reads through today's API.
             Till = !(Passive || production.IsResource || production.IsRecipe || Visitors
                 || type == "Forest" || type == "Dungeon" || type == "WarEffort" || type == "DevSpawner");
+        }
+
+        internal static bool IsPassiveType(string type)
+        {
+            switch (type)
+            {
+                case "Collector": case "Distributor": case "Manifold": case "Stockpile":
+                case "Filter": case "TrackSwitch": case "Timer": case "SingleButton":
+                    return true;
+                default: return false;
+            }
         }
 
         // Recipe and enhancement choices may change without replacing the building identity.
